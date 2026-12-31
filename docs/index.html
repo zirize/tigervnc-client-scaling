@@ -119,7 +119,7 @@ cd tigervnc-client-scaling
 <p>Elsewhere, apply the patch for your version to a TigerVNC tree:</p>
 
 <pre><code>git clone --branch v1.16.2 https://github.com/TigerVNC/tigervnc.git
-cd tigervnc &amp;&amp; git apply ../tigervnc-client-scaling/patches/1.16.2/0001-*.patch
+cd tigervnc &amp;&amp; git apply ../tigervnc-client-scaling/patches/1.16.2/*.patch
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release &amp;&amp; ninja -C build vncviewer</code></pre>
 
 <p>Dependencies and how to rework the patch are in <a href="https://github.com/zirize/tigervnc-client-scaling/blob/main/docs/build.md">docs/build.md</a>.</p>
@@ -132,7 +132,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release &amp;&amp; ninja -C buil
 
 <p>Each patch also applies cleanly to the matching upstream tag (<code>v1.15.0</code>, <code>v1.16.2</code>). Other versions have not been tried.</p>
 
-<div class="note"><strong>X11 only.</strong> The scaled path uses XRender, so Windows and macOS builds of the patched viewer will not link. <code>Scale</code> and <code>ScaleFilter</code> are command-line parameters and are not written to <code>.tigervnc</code> files.</div>
+<div class="note"><strong>X11 and Windows.</strong> The scaled path uses XRender on X11 and a software scaler on Windows (the <code>0002</code> patch, by <a href="https://github.com/cielavenir">@cielavenir</a>). macOS builds of the patched viewer will not link. <code>Scale</code> and <code>ScaleFilter</code> are command-line parameters and are not written to <code>.tigervnc</code> files.</div>
 
 <p>GPL-2.0-or-later, the same as TigerVNC.</p>
 

@@ -1,0 +1,181 @@
+From d0a687d002d312aa65488096c8783f1ab15c188d Mon Sep 17 00:00:00 2001
+From: cielavenir <cielartisan@gmail.com>
+Date: Mon, 7 Dec 2026 17:25:06 +0900
+Subject: [PATCH] vncviewer: client-side scaling on Win32
+
+Surface::drawScaled() only existed for X11, so a Windows build of the
+scaling patch did not link. Add a software implementation on the DIB
+section pixels, with the same sampling as the XRender version:
+destination pixel centres map to (p + 0.5 - org) / scale, edges are
+padded, and nearest breaks ties towards the lower pixel like XRender.
+
+Checked under Wine against the X11 viewer: Nearest, Integer and
+Scale=Off are identical, Linear and IntegerPlus differ by at most
+4/255 on <0.1% of pixels (XRender fixed point rounding).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ vncviewer/Surface.h         |   2 +-
+ vncviewer/Surface_Win32.cxx | 121 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 122 insertions(+), 1 deletion(-)
+
+diff --git a/vncviewer/Surface.h b/vncviewer/Surface.h
+index 1160b42..1d2d6bf 100644
+--- a/vncviewer/Surface.h
++++ b/vncviewer/Surface.h
+@@ -49,7 +49,7 @@ public:
+   // Scaled copy: destination pixel (px, py) is sampled from this
+   // surface at ((px - org_x) / sx, (py - org_y) / sy). Only the
+   // destination rectangle dst_x/dst_y/dst_w/dst_h is written. Edges
+-  // are padded rather than faded. Only implemented for X11.
++  // are padded rather than faded. Only implemented for X11 and Win32.
+   void drawScaled(Surface* dst, double sx, double sy, int org_x, int org_y,
+                   int dst_x, int dst_y, int dst_w, int dst_h, bool smooth);
+ 
+diff --git a/vncviewer/Surface_Win32.cxx b/vncviewer/Surface_Win32.cxx
+index c992dbe..5ac51d0 100644
+--- a/vncviewer/Surface_Win32.cxx
++++ b/vncviewer/Surface_Win32.cxx
+@@ -21,11 +21,15 @@
+ #endif
+ 
+ #include <assert.h>
++#include <math.h>
++
++#include <vector>
+ 
+ #include <FL/Fl_RGB_Image.H>
+ #include <FL/x.H>
+ 
+ #include <rdr/Exception.h>
++#include <rfb/util.h>
+ 
+ #include "Surface.h"
+ 
+@@ -96,6 +100,123 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
+   DeleteDC(dstdc);
+ }
+ 
++// Source sample positions for one destination axis, in the same
++// convention as the X11 (XRender) version: destination pixel centre
++// p + 0.5 maps to source position (p + 0.5 - org) / scale, and edges
++// are padded. Weights are 8 bit fixed point.
++static void scaleAxis(int dst_pos, int count, int org, double scale,
++                      int src_size, bool smooth,
++                      std::vector<int>& first, std::vector<int>& second,
++                      std::vector<int>& weight)
++{
++  first.resize(count);
++  second.resize(count);
++  weight.resize(count);
++
++  for (int i = 0; i < count; i++) {
++    double pos = (dst_pos + i + 0.5 - org) / scale;
++    int index, fraction;
++
++    if (!smooth) {
++      // A centre exactly on a pixel edge picks the lower pixel, like
++      // XRender (which stores 1 / scale slightly too small)
++      index = (int)floor(pos - 1e-6);
++      fraction = 0;
++    } else {
++      pos -= 0.5;
++      index = (int)floor(pos);
++      fraction = (int)lround((pos - index) * 256);
++      if (fraction == 256) {
++        index++;
++        fraction = 0;
++      }
++    }
++
++    first[i] = __rfbmax(0, __rfbmin(index, src_size - 1));
++    second[i] = __rfbmax(0, __rfbmin(index + 1, src_size - 1));
++    weight[i] = fraction;
++  }
++}
++
++static inline BYTE lerp2D(BYTE topLeft, BYTE topRight,
++                          BYTE bottomLeft, BYTE bottomRight,
++                          int weightX, int weightY)
++{
++  unsigned top, bottom;
++
++  top = topLeft * (256 - weightX) + topRight * weightX;
++  bottom = bottomLeft * (256 - weightX) + bottomRight * weightX;
++
++  return (top * (256 - weightY) + bottom * weightY + 32768) >> 16;
++}
++
++void Surface::drawScaled(Surface* dst, double sx, double sy,
++                         int org_x, int org_y, int dst_x, int dst_y,
++                         int dst_w, int dst_h, bool smooth)
++{
++  std::vector<int> firstX, secondX, weightX;
++  std::vector<int> firstY, secondY, weightY;
++
++  // Stay inside the destination surface
++  if (dst_x < 0) {
++    dst_w += dst_x;
++    dst_x = 0;
++  }
++  if (dst_y < 0) {
++    dst_h += dst_y;
++    dst_y = 0;
++  }
++  dst_w = __rfbmin(dst_w, dst->width() - dst_x);
++  dst_h = __rfbmin(dst_h, dst->height() - dst_y);
++  if ((dst_w <= 0) || (dst_h <= 0))
++    return;
++
++  scaleAxis(dst_x, dst_w, org_x, sx, width(), smooth,
++            firstX, secondX, weightX);
++  scaleAxis(dst_y, dst_h, org_y, sy, height(), smooth,
++            firstY, secondY, weightY);
++
++  // Both surfaces are DIB sections that we access directly, so any
++  // pending GDI drawing to them has to finish first
++  GdiFlush();
++
++  for (int row = 0; row < dst_h; row++) {
++    const RGBQUAD* top = data + firstY[row] * width();
++    const RGBQUAD* bottom = data + secondY[row] * width();
++    RGBQUAD* out = dst->data + (dst_y + row) * dst->width() + dst_x;
++
++    if (!smooth) {
++      for (int column = 0; column < dst_w; column++)
++        out[column] = top[firstX[column]];
++      continue;
++    }
++
++    for (int column = 0; column < dst_w; column++) {
++      const RGBQUAD& topLeft = top[firstX[column]];
++      const RGBQUAD& topRight = top[secondX[column]];
++      const RGBQUAD& bottomLeft = bottom[firstX[column]];
++      const RGBQUAD& bottomRight = bottom[secondX[column]];
++      int fractionX = weightX[column];
++      int fractionY = weightY[row];
++
++      out[column].rgbBlue = lerp2D(topLeft.rgbBlue, topRight.rgbBlue,
++                                   bottomLeft.rgbBlue, bottomRight.rgbBlue,
++                                   fractionX, fractionY);
++      out[column].rgbGreen = lerp2D(topLeft.rgbGreen, topRight.rgbGreen,
++                                    bottomLeft.rgbGreen, bottomRight.rgbGreen,
++                                    fractionX, fractionY);
++      out[column].rgbRed = lerp2D(topLeft.rgbRed, topRight.rgbRed,
++                                  bottomLeft.rgbRed, bottomRight.rgbRed,
++                                  fractionX, fractionY);
++      out[column].rgbReserved = lerp2D(topLeft.rgbReserved,
++                                       topRight.rgbReserved,
++                                       bottomLeft.rgbReserved,
++                                       bottomRight.rgbReserved,
++                                       fractionX, fractionY);
++    }
++  }
++}
++
+ void Surface::blend(int /*src_x*/, int /*src_y*/,
+                     int /*dst_x*/, int /*dst_y*/,
+                     int /*dst_w*/, int /*dst_h*/,
+-- 
+2.47.3
+

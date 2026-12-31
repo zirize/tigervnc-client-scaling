@@ -3,8 +3,9 @@
 Patches: `patches/1.15.0/0001-*.patch` and `patches/1.16.2/0001-*.patch`, the same change for
 each TigerVNC version (8 files under `vncviewer/`; the name is whatever `git format-patch`
 derives from the commit subject). Names below are as in both unless a version is given.
-X11 only: `Surface::drawScaled()` exists only in `Surface_X11.cxx`, so a Win32/macOS build
-would fail to link. Only X11 is supported.
+X11 and Windows: `Surface::drawScaled()` is in `Surface_X11.cxx` (XRender) and, with the
+`0002-*-Win32.patch` for each version, in `Surface_Win32.cxx` (software, same sampling). A
+macOS build would fail to link.
 
 ## Options
 

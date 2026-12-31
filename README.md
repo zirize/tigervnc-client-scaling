@@ -2,9 +2,9 @@
 
 📄 Project page: **[TigerVNC client-side scaling for vncviewer](https://zirize.github.io/tigervnc-client-scaling/)** · More projects: **[zirize.github.io](https://zirize.github.io/)**
 
-A patch for the TigerVNC viewer (`vncviewer` 1.15.0 and 1.16.2, X11) that **scales the remote
-desktop to the window on the client side** — fit, stretch or integer scaling, with nearest,
-bilinear or an integer-then-bilinear filter — switchable at runtime from the context menu.
+A patch for the TigerVNC viewer (`vncviewer` 1.15.0 and 1.16.2, X11 and Windows) that **scales
+the remote desktop to the window on the client side** — fit, stretch or integer scaling, with
+nearest, bilinear or an integer-then-bilinear filter — switchable at runtime from the context menu.
 
 ## Why
 
@@ -59,6 +59,8 @@ Changes made in the menu last for the session.
 ## Versions
 
 There is one patch per TigerVNC version, in `patches/<version>/`. Both do the same thing.
+Each directory also has a `0002-…-Win32.patch`, applied on top of `0001`, that adds the
+Windows implementation (see [Limitations](#limitations)).
 
 | Patch | For | Distributions shipping that version (late 2026) |
 |---|---|---|
@@ -113,7 +115,7 @@ the viewer as usual:
 
 ```
 git clone --branch v1.16.2 https://github.com/TigerVNC/tigervnc.git
-cd tigervnc && git apply ../patches/1.16.2/0001-*.patch
+cd tigervnc && git apply ../patches/1.16.2/*.patch
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && ninja -C build vncviewer
 ```
 
@@ -143,8 +145,15 @@ are in [`docs/scaling.md`](docs/scaling.md).
 
 ## Limitations
 
-- **X11 only.** The scaled drawing uses XRender; Windows and macOS builds of the patched viewer
-  would not link.
+- **X11 and Windows only.** On X11 the scaled drawing uses XRender. On Windows (the `0002`
+  patch, by [@cielavenir](https://github.com/cielavenir)) it is done in software on the DIB
+  section, with the same sampling. Tested on Windows 11 at 1920x1080 with a 320x200 server:
+  `Off`, `Integer` and `Nearest` are pixel-identical to the X11 viewer. `Linear` differs from
+  X11 by up to 7/255, and is the closer of the two to exact bilinear (at most about 1.2 off,
+  against 6.9 for XRender). The context menu works and partial updates leave no seams. Being
+  CPU scaling, it is slower at large sizes: with a 1280x720 video scaled to full screen
+  (Ryzen 5 5600U), `Nearest` keeps up with `Scale=Off` at about 45 to 50 updates/s, while
+  `Linear` and `IntegerPlus` drop to about 15 to 20. macOS builds would still not link.
 - `Scale` and `ScaleFilter` are command-line parameters only. They are not saved to `.tigervnc`
   files and do not appear in the Options dialog, so a saved configuration stays readable by the
   stock viewer.
