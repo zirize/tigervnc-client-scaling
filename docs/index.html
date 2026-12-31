@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>TigerVNC client-side scaling for vncviewer</title>
-<meta name="description" content="A patch for TigerVNC vncviewer 1.15.0 and 1.16.2 on Linux/X11 that scales the remote desktop to the window on the client: fit, stretch or integer scaling with nearest, bilinear or integer-then-bilinear filtering, switchable from the context menu. No nested compositor, so IME and clipboard keep working." />
+<meta name="description" content="A patch for TigerVNC vncviewer 1.15.0 and 1.16.2 on Linux/X11 and Windows that scales the remote desktop to the window on the client: fit, stretch or integer scaling with nearest, bilinear or integer-then-bilinear filtering, switchable from the context menu. No nested compositor, so IME and clipboard keep working." />
 <meta name="author" content="zirize" />
 <meta name="robots" content="index, follow" />
 <link rel="canonical" href="https://zirize.github.io/tigervnc-client-scaling/" />
@@ -18,10 +18,10 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "TigerVNC client-side scaling for vncviewer",
-  "description": "How a small patch adds client-side scaling (fit, stretch, integer) with nearest, bilinear and integer-then-bilinear filters to the TigerVNC 1.15.0 and 1.16.2 viewers on X11, using XRender, without changing the remote resolution.",
+  "description": "How a small patch adds client-side scaling (fit, stretch, integer) with nearest, bilinear and integer-then-bilinear filters to the TigerVNC 1.15.0 and 1.16.2 viewers, using XRender on X11 and a software scaler on Windows, without changing the remote resolution.",
   "url": "https://zirize.github.io/tigervnc-client-scaling/",
   "author": { "@type": "Person", "name": "zirize", "url": "https://github.com/zirize" },
-  "about": ["TigerVNC", "vncviewer", "VNC", "client-side scaling", "integer scaling", "bilinear filtering", "XRender", "X11", "Xwayland", "remote desktop", "Ubuntu"]
+  "about": ["TigerVNC", "vncviewer", "VNC", "client-side scaling", "integer scaling", "bilinear filtering", "XRender", "X11", "Windows", "Xwayland", "remote desktop", "Ubuntu"]
 }
 </script>
 <style>
@@ -129,6 +129,8 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release &amp;&amp; ninja -C buil
 <p>Ubuntu 26.04 LTS with KDE Plasma on Wayland (the viewer under Xwayland), TigerVNC <code>1.15.0+dfsg-2build1</code>. On the real desktop, in scale mode: clipboard in both directions, Korean input through an IME running in the remote session (fcitx5-hangul) and fullscreen all work. A headless regression test on private Xvnc displays checks stock parity, every mode against reference images, pointer mapping, partial updates, live resizing and menu switching, with 0 failures.</p>
 
 <p>TigerVNC 1.16.2 (the Ubuntu 27.04 source package <code>1.16.2+dfsg-1ubuntu1</code>, built on the same Ubuntu 26.04): the headless test passes with 0 failures, including <code>Scale=Off</code> against an unpatched 1.16.2 build pixel for pixel, and on the real desktop Korean input, clipboard, fullscreen, the <code>Ctrl+Alt+M</code> menu and live resizing all work.</p>
+
+<p>Windows 11 at 1920x1080, both versions, with a 320x200 server (a MinGW-w64 test build without TLS): <code>Off</code>, <code>Integer</code> and <code>Nearest</code> are pixel-identical to the X11 viewer, <code>Linear</code> differs from it by at most 7/255, and the context menu works. The scaling runs on the CPU there, so <code>Linear</code> and <code>IntegerPlus</code> are slower at full-screen sizes.</p>
 
 <p>Each patch also applies cleanly to the matching upstream tag (<code>v1.15.0</code>, <code>v1.16.2</code>). Other versions have not been tried.</p>
 
